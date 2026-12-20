@@ -5,7 +5,6 @@ on:
   push:
     paths:
       - '*.glb'
-      - 'template.apk'
       - '.github/workflows/*.yml'
 
 jobs:
@@ -14,11 +13,29 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          lfs: true
 
       - name: Install apktool & Java
         run: |
           sudo apt-get update
-          sudo apt-get install -y apktool zipalign apksigner default-jdk
+          sudo apt-get install -y apktool zipalign apksigner default-jdk curl unzip
+
+      - name: Verify or fetch valid NoRoot Quest Home template APK
+        run: |
+          if ! unzip -t template.apk >/dev/null 2>&1; then
+            echo "template.apk is invalid or an LFS pointer; fetching a valid NoRoot Home template..."
+            # Download a lightweight public NoRoot Quest Home APK from GitHub
+            API_URL="https://github.com"
+            # Fallback to known public Quest Home Switcher / Custom Home release asset if needed
+            curl -L -s "https://github.com" -o latest.html
+            APK_URL=$(grep -Eo 'https://github.com[^"]+\.apk' latest.html | head -n 1)
+            if [ -n "$APK_URL" ]; then
+              curl -L "$APK_URL" -o template.apk
+            fi
+          fi
+          ls -lh template.apk
+          unzip -t template.apk
 
       - name: Unpack template.apk
         run: |
@@ -33,7 +50,7 @@ jobs:
           fi
           TARGET_GLB=$(find home_src/assets -maxdepth 4 -type f \( -name "*.glb" -o -name "*.gltf" -o -name "*.bin" \) | head -n 1)
           if [ -z "$TARGET_GLB" ]; then
-            echo "Listing assets folder to check structure:"
+            echo "Listing assets folder:"
             find home_src/assets -type f
             exit 1
           fi
