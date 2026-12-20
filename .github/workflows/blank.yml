@@ -1,0 +1,54 @@
+name: Build Custom Quest Home APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '*.glb'
+      - 'template.apk'
+      - '.github/workflows/*.yml'
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install apktool & Java
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apktool zipalign apksigner default-jdk
+
+      - name: Unpack template.apk
+        run: |
+          apktool d -f template.apk -o home_src
+
+      - name: Replace 3D environment model with uploaded .glb
+        run: |
+          NEW_GLB=$(find . -maxdepth 1 -type f -name "*.glb" | head -n 1)
+          if [ -z "$NEW_GLB" ]; then
+            echo "Error: No .glb file found in repository root!"
+            exit 1
+          fi
+          TARGET_GLB=$(find home_src/assets -maxdepth 4 -type f \( -name "*.glb" -o -name "*.gltf" -o -name "*.bin" \) | head -n 1)
+          if [ -z "$TARGET_GLB" ]; then
+            echo "Listing assets folder to check structure:"
+            find home_src/assets -type f
+            exit 1
+          fi
+          echo "Replacing $TARGET_GLB with $NEW_GLB"
+          cp "$NEW_GLB" "$TARGET_GLB"
+
+      - name: Rebuild and sign APK
+        run: |
+          apktool b home_src -o unsigned-home.apk
+          zipalign -p -f 4 unsigned-home.apk aligned-home.apk
+          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=QuestHome,O=Android,C=US"
+          apksigner sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out CommandCenter-NoRoot-Home.apk aligned-home.apk
+
+      - name: Upload Quest Home APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CommandCenter-NoRoot-Home
+          path: CommandCenter-NoRoot-Home.apk
